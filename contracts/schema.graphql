@@ -1,0 +1,101 @@
+# Shiftify BFF: GraphQL contract for the web app (general SPEC §7, §10, §11).
+# Served at POST /graphql behind Envoy Gateway. Phase 1 (walking skeleton): employees.
+#
+# Conventions
+# - Auth: every operation needs a valid Keycloak access token (Authorization: Bearer).
+#   The tenant (org_id) and the caller's roles come only from the token, never from arguments.
+# - Lists are Relay cursor connections (`first` / `after`). Default page size 50, max 100.
+# - Errors are GraphQL errors. `extensions.classification` is one of
+#   BAD_REQUEST, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, INTERNAL_ERROR (Spring for GraphQL ErrorType).
+#   A validation error on one input field also carries `extensions.field` (the input field name)
+#   and `extensions.code` (e.g. EMAIL_TAKEN), so the UI can show it next to that field.
+# - Enums are upper case here; services use the lower-case names from the general SPEC
+#   (e.g. Seniority.SENIOR = "senior").
+
+type Query {
+  """
+  Employees of the caller's organization, ordered by name.
+  Roles: admin, manager.
+  """
+  employees(first: Int = 50, after: String): EmployeeConnection!
+
+  """
+  One employee of the caller's organization, or null if there is none with this id.
+  Roles: admin, manager.
+  """
+  employee(id: ID!): Employee
+}
+
+type Mutation {
+  """
+  Create an employee (general SPEC §15 Staff). The login follows asynchronously:
+  staff emits employee.created, and auth creates the Keycloak user and sends the invite email.
+  Roles: admin.
+  Errors: BAD_REQUEST with field + code for invalid input (EMAIL_TAKEN, INVALID_EMAIL,
+  NAME_REQUIRED, HOURS_OUT_OF_RANGE).
+  """
+  createEmployee(input: CreateEmployeeInput!): Employee!
+}
+
+"An employee of the caller's organization. Owned by staff (general SPEC §2)."
+type Employee {
+  id: ID!
+  name: String!
+  "Unique within the organization; the login and invite go to this address."
+  email: String!
+  role: Role!
+  seniority: Seniority!
+  "Contractual hours per week, used by the contract_hours_target rule."
+  contractHoursPerWeek: Float!
+  "Departments the employee works in. Becomes `departments: [Department!]!` once staff serves departments."
+  departmentIds: [ID!]!
+  "Skills the employee has. Becomes `skills: [Skill!]!` once staff serves skills."
+  skillIds: [ID!]!
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum Seniority {
+  INTERN
+  JUNIOR
+  MID
+  SENIOR
+}
+
+input CreateEmployeeInput {
+  "1–200 characters after trimming."
+  name: String!
+  email: String!
+  role: Role!
+  seniority: Seniority!
+  "Greater than 0 and at most 80."
+  contractHoursPerWeek: Float!
+  departmentIds: [ID!] = []
+  skillIds: [ID!] = []
+  """
+  Optional client-generated key (e.g. a UUID per form submission). bff forwards it to staff as the
+  Idempotency-Key header (general SPEC §12), so a retried submission creates the employee only once.
+  """
+  idempotencyKey: ID
+}
+
+type EmployeeConnection {
+  edges: [EmployeeEdge!]!
+  pageInfo: PageInfo!
+}
+
+type EmployeeEdge {
+  cursor: String!
+  node: Employee!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
