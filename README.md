@@ -7,11 +7,38 @@ Part of [Shiftify](https://github.com/shiftify-rso/shiftify). See the [general s
 | | |
 |---|---|
 | Tier | Shiftify-specific |
-| Owns | SavedView |
+| Owns | SavedView (later phases) |
 | Spec | [SPEC.md](SPEC.md) |
 
-## Contract
-The GraphQL schema is [`contracts/schema.graphql`](contracts/schema.graphql) (Phase 1: employees). The service itself is not implemented yet; see [SPEC.md](SPEC.md) → API.
+## What it does
+Serves [`contracts/schema.graphql`](contracts/schema.graphql) at `POST /graphql`. Phase 1: `employees`, `employee(id)` and `createEmployee`, backed by `staff`. bff checks the JWT and the caller's role, then calls staff with the caller's own token, so staff enforces the organization (`org_id`) itself. Errors follow the contract (`extensions.classification`, plus `field` and `code` for invalid input).
+
+Stack: Java 25, Spring Boot 4, Spring for GraphQL, Spring Security (resource server), `RestClient` with Resilience4j (timeouts, retry for reads, circuit breaker, bulkhead).
+
+## Run and test
+Needs JDK 25.
+
+```sh
+./gradlew test       # unit tests + GraphQL over HTTP against a fake staff
+./gradlew bootRun    # http://localhost:8080/graphql, staff expected at http://localhost:8081
+```
+
+Settings and defaults: [SPEC.md → Config](SPEC.md#config--secrets).
+
+## Local Kubernetes
+From `infra`: `make up PROFILE=all SERVICES="staff auth bff web"` for the whole walking skeleton, or `PROFILE=core SERVICES=bff` for bff alone. Tilt builds the JAR with the local JDK 25, packages it into an image and deploys [the chart](deploy/chart). The gateway routes `http://localhost/graphql` to bff and checks the JWT there.
+
+Try it with a token from the dev realm (`make creds` in `infra` prints the `admin` password):
+
+```sh
+TOKEN=$(curl -s localhost/auth/realms/shiftify-dev/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=dev-cli -d username=admin --data-urlencode password='<admin password>' \
+  | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+curl -s localhost/graphql -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"query":"mutation { createEmployee(input: {name: \"Ana Novak\", email: \"ana@example.test\", role: EMPLOYEE, seniority: JUNIOR, contractHoursPerWeek: 40}) { id name } }"}'
+```
+
+`employees` and `employee(id)` need staff's read endpoints, which are proposed but not in staff yet (SPEC → Dependencies).
 
 ## License
 [Apache-2.0](LICENSE)

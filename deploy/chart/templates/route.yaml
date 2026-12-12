@@ -1,0 +1,35 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: bff
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+  rules:
+    - matches:
+        - path: {type: Exact, value: /graphql}
+      backendRefs:
+        - {name: bff, port: 80}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: bff-jwt
+  namespace: {{ .Release.Namespace }}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: bff}
+  jwt:
+    providers:
+      - name: keycloak
+        issuer: {{ .Values.oidc.issuer | quote }}
+        remoteJWKS:
+          uri: {{ .Values.oidc.jwkSetUri | quote }}
+          backendRefs:
+            - group: ""
+              kind: Service
+              name: {{ .Values.gateway.jwksService }}
+              namespace: {{ .Values.gateway.jwksNamespace }}
+              port: 8080
