@@ -1,0 +1,4 @@
+introspection: true
+oidc:
+  issuer: http://localhost/auth/realms/shiftify-dev
+  jwkSetUri: http://keycloak-service.platform.svc:8080/auth/realms/shiftify-dev/protocol/openid-connect/certs

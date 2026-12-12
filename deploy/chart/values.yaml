@@ -1,0 +1,18 @@
+image: shiftify/bff
+replicas: 1
+introspection: false
+staffUrl: http://staff
+oidc:
+  issuer: ""
+  jwkSetUri: http://keycloak-service.platform.svc:8080/auth/realms/shiftify-prod/protocol/openid-connect/certs
+gateway:
+  namespace: platform
+  name: shiftify
+  jwksService: keycloak-service
+  jwksNamespace: platform
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
