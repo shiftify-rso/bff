@@ -40,5 +40,8 @@ curl -s localhost/graphql -H "Authorization: Bearer $TOKEN" -H 'Content-Type: ap
 
 `employees` and `employee(id)` need staff's read endpoints (`GET /v1/employees`, `GET /v1/employees/{id}`); deploy staff from its `staff-employee-create` branch until that PR is merged.
 
+## CI
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml): every PR runs `./gradlew test bootJar`. On `main` and `vX.Y.Z` tags it then builds the image, stops if Trivy finds a critical vulnerability with a fix available, pushes `ghcr.io/shiftify-rso/bff:<commit sha>` (plus the version on tags), and attaches an SPDX SBOM (Syft); image and SBOM are signed with cosign (keyless, GitHub OIDC). Dependabot opens weekly grouped update PRs. Nothing deploys from CI: Argo CD will pull new `main` images (AGENTS.md → CI).
+
 ## License
 [Apache-2.0](LICENSE)
