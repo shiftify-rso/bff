@@ -2,14 +2,14 @@
 
 ## Purpose
 - **Tier:** Shiftify-specific (general SPEC §10)
-- **Responsibility:** GraphQL backend-for-frontend for the Shiftify web app. Phase 1 serves employees by calling `staff`.
+- **Responsibility:** GraphQL backend-for-frontend for the Shiftify web app. Phase 1 serves employees by calling `staff`; Phase 2 adds weekly availability from `availability`.
 
 ## Resolved open decisions
 | ID | Choice | Why |
 |---|---|---|
 | O-api (Phase 1 part) | GraphQL schema in [`contracts/schema.graphql`](contracts/schema.graphql): Relay cursor connections for lists; errors as GraphQL errors with `extensions.classification`, plus `field` and `code` for input validation; upper-case enums mapped to the general SPEC's lower-case values; optional `idempotencyKey` on creates, forwarded to the service as `Idempotency-Key` | Cursor pagination and idempotent creates follow general SPEC §12; per-field error codes let the web app show validation errors next to the input |
-| O-proto (bff → staff) | REST, `RestClient` | Default (general SPEC §12); staff's API is REST |
-| O-reads (employees) | Sync call to staff on every request; no replica | Phase 1 needs current data and has no load that would justify a replica |
+| O-proto (bff → staff, availability) | REST, `RestClient`, shared setup in `downstream/` (timeouts, problem+json → GraphQL errors) | Default (general SPEC §12); both APIs are REST |
+| O-reads (employees, availability) | Sync call on every request; no replica | Screens need current data and there is no load that would justify a replica |
 | Calls to services | The caller's access token is forwarded unchanged | Services see the real user, role and `org_id` and enforce them themselves; bff needs no service account |
 
 ## Owned data
@@ -24,8 +24,11 @@ None yet. `SavedView` (general SPEC §7) arrives with the views.
 | `employees(first, after)` | the organization's employees, by name; `first` 1–100, default 50 | admin, manager | staff `GET /v1/employees` |
 | `employee(id)` | one employee, or null | admin, manager | staff `GET /v1/employees/{id}` |
 | `createEmployee(input)` | create an employee; the login follows via `employee.created` → auth | admin | staff `POST /v1/employees` |
+| `myAvailability` | the caller's weekly availability | admin, manager, employee (token with `employee_id`) | availability `GET /v1/availability/me` |
+| `employeeAvailability(employeeId)` | an employee's weekly availability | admin, manager | availability `GET /v1/availability/employees/{id}` |
+| `setMyAvailability(slots, expectedVersion)` | replace the caller's week; `expectedVersion` is sent as `If-Match` | admin, manager, employee | availability `PUT /v1/availability/me` |
 
-Errors: staff's 400 and 409 become `BAD_REQUEST` with staff's `code` and its `field` renamed to the GraphQL input name (`contract_hours_per_week` → `contractHoursPerWeek`, `cursor` → `after`, `limit` → `first`); 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND`. A failed role check in bff is `FORBIDDEN` without calling staff. staff unavailable (5xx, timeout, open circuit, full bulkhead) is `INTERNAL_ERROR` with a generic message.
+Errors: a service's 400, 409 and 412 become `BAD_REQUEST` with its `code` and its `field` renamed to the GraphQL input name (staff: `contract_hours_per_week` → `contractHoursPerWeek`, `cursor` → `after`, `limit` → `first`; availability: `slots[1].start` stays); availability's `STALE_VERSION` also carries `extensions.currentVersion`. 401 `UNAUTHORIZED`; 403 `FORBIDDEN` (with the service's code, e.g. `EMPLOYEE_REQUIRED`); 404 `NOT_FOUND`. A failed role check in bff is `FORBIDDEN` without calling the service. A service unavailable (5xx, timeout, open circuit, full bulkhead) is `INTERNAL_ERROR` with a generic message naming it.
 
 Schema changes go in a PR here first; `web` then syncs its copy (`npm run schema:sync` in the web repo).
 
@@ -36,12 +39,13 @@ None.
 | Needs | From | Mechanism | Protocol |
 |---|---|---|---|
 | Employees | staff | sync call with the caller's token | REST |
+| Weekly availability | availability | sync call with the caller's token | REST |
 | Token signature and issuer | Keycloak | local verification, cached public keys | OIDC / JWT |
 
-staff serves the reads as `GET /v1/employees?limit=&cursor=` returning `{items: [{cursor, employee}], has_more}`, and `GET /v1/employees/{id}` (staff's `contracts/openapi.yaml`).
+The endpoints are in staff's and availability's `contracts/openapi.yaml`.
 
 ## Failure behaviour
-Every staff call has a 2 s connect and 5 s read timeout, a bulkhead (20 concurrent calls) and a circuit breaker (opens at 50% failures over 20 calls, half-open after 10 s). Reads are retried up to 3 times with backoff on 5xx and connection errors; creates are not retried by bff (resubmitting web's form sends the same idempotency key, so staff creates the employee once). 4xx answers never count as failures. With staff down, employee operations fail fast with `INTERNAL_ERROR`; bff itself stays ready, since readiness doesn't depend on staff.
+Every call to staff and availability has a 2 s connect and 5 s read timeout, and each service gets its own bulkhead (20 concurrent calls) and circuit breaker (opens at 50% failures over 20 calls, half-open after 10 s), from Resilience4j's `default` config. Reads are retried up to 3 times with backoff on 5xx and connection errors. Writes are not retried by bff: resubmitting web's employee form sends the same idempotency key, and a retried availability save with `If-Match` would report its own earlier save as stale. 4xx answers never count as failures. With a service down, its operations fail fast with `INTERNAL_ERROR` while the other service's keep working; bff itself stays ready, since readiness doesn't depend on them.
 
 ## Config & secrets
 No secrets.
@@ -49,16 +53,18 @@ No secrets.
 | Parameter | Purpose | Default | Source | Live reload |
 |---|---|---|---|---|
 | `BFF_STAFF_URL` | staff base URL | `http://localhost:8081`; chart `http://staff` | env | Restart |
+| `BFF_AVAILABILITY_URL` | availability base URL | `http://localhost:8082`; chart `http://availability` | env | Restart |
 | `BFF_JWT_ISSUER_URI` | JWT issuer to check | `http://localhost/auth/realms/shiftify-dev` | env | Restart |
 | `BFF_JWT_JWK_SET_URI` | signing keys endpoint | dev issuer + `/protocol/openid-connect/certs` | env | Restart |
 | `BFF_GRAPHQL_INTROSPECTION` | schema introspection | `true`; chart dev `true`, prod `false` | env | Restart |
-| `shiftify.staff.connect-timeout`, `read-timeout` | staff call timeouts | `2s`, `5s` | YAML | Restart |
+| `shiftify.staff.*`, `shiftify.availability.*` `connect-timeout`, `read-timeout` | call timeouts | `2s`, `5s` | YAML | Restart |
 | `shiftify.graphql.max-depth`, `max-complexity` | query limits | `10`, `200` | YAML | Restart |
-| `resilience4j.*.instances.staff` | circuit breaker, retry, bulkhead | see `application.yaml` | YAML | Restart |
+| `resilience4j.*.configs.default` | circuit breaker, retry, bulkhead for each service (instances `staff`, `availability`) | see `application.yaml` | YAML | Restart |
 
-Helm values (`chart/`): `image.repository`/`tag`/`digest`, `replicas` (dev 1, prod 2), `staffUrl`, `introspection`, `oidc.issuer` (required), `oidc.jwkSetUri`, `gateway.*`, `resources`. The JVM uses at most 75% of the container's memory limit.
+Helm values (`chart/`): `image.repository`/`tag`/`digest`, `replicas` (dev 1, prod 2), `staffUrl`, `availabilityUrl`, `introspection`, `oidc.issuer` (required), `oidc.jwkSetUri`, `gateway.*`, `resources`. The JVM uses at most 75% of the container's memory limit.
 
 ## Acceptance tests
 - General SPEC §15 **Staff** (API part): an admin creates an employee through GraphQL; staff receives the admin's own token and the idempotency key.
 - [`EmployeeGraphQlTest`](src/test/java/org/shiftify/bff/employee/EmployeeGraphQlTest.java) runs bff over HTTP against a scripted fake staff: create, list as connection, role checks (employee and manager), staff validation errors keep `code` and get the input's `field` name, retries then `INTERNAL_ERROR`, page-size limit, missing employee, 401 without a token.
+- [`AvailabilityGraphQlTest`](src/test/java/org/shiftify/bff/availability/AvailabilityGraphQlTest.java) against a scripted fake availability: the caller's token, enum mapping, `If-Match`, a stale save that isn't retried and reports `currentVersion`, slot errors keep field and code, the manager-only query, and the unavailable service named in the error.
 - [`StaffClientTest`](src/test/java/org/shiftify/bff/staff/StaffClientTest.java): request shape (token, idempotency key, snake_case body, paging parameters) error mapping and field renaming.

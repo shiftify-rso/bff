@@ -7,6 +7,7 @@ image:
 replicas: 1
 introspection: false
 staffUrl: http://staff
+availabilityUrl: http://availability
 oidc:
   issuer: ""
   jwkSetUri: http://keycloak-service.platform.svc:8080/auth/realms/shiftify-prod/protocol/openid-connect/certs

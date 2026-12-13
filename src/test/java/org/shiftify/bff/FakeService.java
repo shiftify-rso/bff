@@ -1,4 +1,4 @@
-package org.shiftify.bff.employee;
+package org.shiftify.bff;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -14,10 +14,10 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-/** A scripted stand-in for the staff HTTP API: answers queued responses and records what bff sent. */
-final class FakeStaff {
-    record Request(String method, String target, Map<String, String> headers, String body) {
-        String header(String name) {
+/** A scripted stand-in for a service's HTTP API: answers queued responses and records what bff sent. */
+public final class FakeService {
+    public record Request(String method, String target, Map<String, String> headers, String body) {
+        public String header(String name) {
             return headers.get(name.toLowerCase(Locale.ROOT));
         }
     }
@@ -29,7 +29,7 @@ final class FakeStaff {
     private final Queue<Response> responses = new ConcurrentLinkedQueue<>();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
 
-    FakeStaff() {
+    public FakeService() {
         try {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         } catch (IOException e) {
@@ -39,19 +39,19 @@ final class FakeStaff {
         server.start();
     }
 
-    String url() {
+    public String url() {
         return "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
-    void respond(int status, String body) {
+    public void respond(int status, String body) {
         responses.add(new Response(status, body));
     }
 
-    List<Request> requests() {
+    public List<Request> requests() {
         return requests;
     }
 
-    void reset() {
+    public void reset() {
         responses.clear();
         requests.clear();
     }

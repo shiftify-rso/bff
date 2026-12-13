@@ -1,5 +1,6 @@
 # Shiftify BFF: GraphQL contract for the web app (general SPEC §7, §10, §11).
 # Served at POST /graphql behind Envoy Gateway. Phase 1 (walking skeleton): employees.
+# Phase 2: weekly availability.
 #
 # Conventions
 # - Auth: every operation needs a valid Keycloak access token (Authorization: Bearer).
@@ -24,6 +25,19 @@ type Query {
   Roles: admin, manager.
   """
   employee(id: ID!): Employee
+
+  """
+  The signed-in employee's weekly availability (general SPEC §5). Version 0 with no slots: none set yet.
+  Roles: admin, manager, employee; the token must belong to an employee (auth's employee_id claim),
+  otherwise FORBIDDEN with code EMPLOYEE_REQUIRED.
+  """
+  myAvailability: WeeklyAvailability!
+
+  """
+  An employee's weekly availability, in the caller's organization.
+  Roles: admin, manager.
+  """
+  employeeAvailability(employeeId: ID!): WeeklyAvailability!
 }
 
 type Mutation {
@@ -35,6 +49,17 @@ type Mutation {
   NAME_REQUIRED, HOURS_OUT_OF_RANGE).
   """
   createEmployee(input: CreateEmployeeInput!): Employee!
+
+  """
+  Replace the signed-in employee's whole week; slots not in the list are removed. The result is normalized
+  (sorted, touching slots of the same kind merged). Saving the same week again changes nothing.
+  Pass the version you edited as expectedVersion: if the week changed meanwhile, the save fails with
+  BAD_REQUEST, code STALE_VERSION and extensions.currentVersion instead of overwriting it.
+  Roles: admin, manager, employee (with employee_id, as for myAvailability).
+  Errors: BAD_REQUEST with field (e.g. "slots[1].start") + code for invalid slots
+  (INVALID_TIME, EMPTY_RANGE, OVERLAPPING_SLOTS, TOO_MANY_SLOTS).
+  """
+  setMyAvailability(slots: [AvailabilitySlotInput!]!, expectedVersion: Int): WeeklyAvailability!
 }
 
 "An employee of the caller's organization. Owned by staff (general SPEC §2)."
@@ -98,4 +123,52 @@ type PageInfo {
   hasPreviousPage: Boolean!
   startCursor: String
   endCursor: String
+}
+
+"An employee's recurring week. Owned by availability (general SPEC §5)."
+type WeeklyAvailability {
+  employeeId: ID!
+  "Counts saved changes; 0 means none was ever saved."
+  version: Int!
+  "When the week was last changed (ISO 8601), or null if never."
+  updatedAt: String
+  "Sorted by day and start."
+  slots: [AvailabilitySlot!]!
+}
+
+"""
+A weekly time range. Times are local wall-clock "HH:MM"; start is inclusive, end exclusive, and end may be
+"24:00". Slots of a day never overlap.
+"""
+type AvailabilitySlot {
+  day: Weekday!
+  start: String!
+  end: String!
+  kind: AvailabilityKind!
+}
+
+input AvailabilitySlotInput {
+  day: Weekday!
+  "HH:MM, 00:00–23:59."
+  start: String!
+  "HH:MM after start, up to 24:00."
+  end: String!
+  kind: AvailabilityKind!
+}
+
+enum Weekday {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+"How a slot counts for scheduling: UNAVAILABLE is a hard constraint, the preferences are soft (general SPEC §3, §5)."
+enum AvailabilityKind {
+  UNAVAILABLE
+  PREFER_NOT
+  PREFER
 }
