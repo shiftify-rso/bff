@@ -1,3 +1,7 @@
+# kind (Tilt). Tilt builds the image and replaces this reference with its own tag.
+image:
+  repository: shiftify/bff
+  tag: dev
 introspection: true
 oidc:
   issuer: http://localhost/auth/realms/shiftify-dev

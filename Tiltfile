@@ -1,5 +1,5 @@
 # Loaded by the infra Tiltfile with SERVICES=bff (and staff for real data).
-k8s_yaml(helm('deploy/chart', name='bff', namespace='shiftify-dev', values=['deploy/chart/values-dev.yaml']))
+k8s_yaml(helm('chart', name='bff', namespace='shiftify-dev', values=['chart/values-dev.yaml']))
 local_resource('bff-jar', 'bash ./gradlew bootJar',
                deps=['build.gradle.kts', 'settings.gradle.kts', 'gradle', 'gradlew', 'contracts', 'src/main'],
                labels=['bff'], allow_parallel=True)

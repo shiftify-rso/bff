@@ -11,7 +11,7 @@ FROM eclipse-temurin:25-jre-jammy AS runtime
 WORKDIR /app
 USER 10001:10001
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "/app/bff.jar"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/bff.jar"]
 
 FROM runtime AS dev
 COPY --chown=10001:10001 build/libs/bff-0.1.0-SNAPSHOT.jar /app/bff.jar
