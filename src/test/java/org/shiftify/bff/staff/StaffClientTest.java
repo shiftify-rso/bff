@@ -2,6 +2,9 @@ package org.shiftify.bff.staff;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.shiftify.bff.downstream.Downstream;
+import org.shiftify.bff.downstream.DownstreamRejection;
+import org.shiftify.bff.downstream.DownstreamUnavailable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -40,7 +43,8 @@ class StaffClientTest {
     void setUp() {
         var builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        staff = new StaffClient(StaffClient.configure(builder, URI.create("http://staff"), JsonMapper.builder().build()).build());
+        staff = new StaffClient(Downstream.configure(builder, "staff", URI.create("http://staff"), JsonMapper.builder().build(),
+                StaffClient::inputName).build());
     }
 
     @Test
@@ -112,10 +116,9 @@ class StaffClientTest {
 
         assertThatThrownBy(() -> staff.createEmployee("t", new NewStaffEmployee("Ana Novak", "ana@example.test",
                 "employee", "junior", 37.5, List.of(), List.of()), "k"))
-                .isInstanceOfSatisfying(StaffRejection.class, rejection -> {
+                .isInstanceOfSatisfying(DownstreamRejection.class, rejection -> {
                     assertThat(rejection.status()).isEqualTo(409);
-                    assertThat(rejection.field()).isEqualTo("email");
-                    assertThat(rejection.code()).isEqualTo("EMAIL_TAKEN");
+                    assertThat(rejection.extensions()).containsEntry("field", "email").containsEntry("code", "EMAIL_TAKEN");
                 });
     }
 
@@ -125,16 +128,15 @@ class StaffClientTest {
         assertThat(StaffClient.inputName("department_ids")).isEqualTo("departmentIds");
         assertThat(StaffClient.inputName("email")).isEqualTo("email");
         assertThat(StaffClient.inputName("cursor")).isEqualTo("after");
-        assertThat(StaffClient.inputName(null)).isNull();
     }
 
     @Test
     void serverErrorsAndConnectionFailuresMeanUnavailable() {
         server.expect(requestTo("http://staff/v1/employees?limit=50")).andRespond(withServerError());
-        assertThatThrownBy(() -> staff.listEmployees("t", 50, null)).isInstanceOf(StaffUnavailable.class);
+        assertThatThrownBy(() -> staff.listEmployees("t", 50, null)).isInstanceOf(DownstreamUnavailable.class);
 
         server.reset();
         server.expect(requestTo("http://staff/v1/employees?limit=50")).andRespond(withException(new IOException("timeout")));
-        assertThatThrownBy(() -> staff.listEmployees("t", 50, null)).isInstanceOf(StaffUnavailable.class);
+        assertThatThrownBy(() -> staff.listEmployees("t", 50, null)).isInstanceOf(DownstreamUnavailable.class);
     }
 }

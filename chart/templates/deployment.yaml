@@ -27,6 +27,8 @@ spec:
           env:
             - name: BFF_STAFF_URL
               value: {{ .Values.staffUrl | quote }}
+            - name: BFF_AVAILABILITY_URL
+              value: {{ .Values.availabilityUrl | quote }}
             - name: BFF_GRAPHQL_INTROSPECTION
               value: {{ .Values.introspection | quote }}
             - name: BFF_JWT_ISSUER_URI

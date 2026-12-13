@@ -2,6 +2,7 @@ package org.shiftify.bff.employee;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.shiftify.bff.FakeService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -29,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(EmployeeGraphQlTest.TestTokens.class)
 class EmployeeGraphQlTest {
-    private static final FakeStaff STAFF = new FakeStaff();
+    private static final FakeService STAFF = new FakeService();
 
     private static final String LIST = """
             query Employees($first: Int, $after: String) {

@@ -19,37 +19,41 @@ shiftify:
     base-url: ${BFF_STAFF_URL:http://localhost:8081}
     connect-timeout: 2s
     read-timeout: 5s
+  availability:
+    base-url: ${BFF_AVAILABILITY_URL:http://localhost:8082}
+    connect-timeout: 2s
+    read-timeout: 5s
   graphql:
     max-depth: 10
     max-complexity: 200
 
 resilience4j:
   circuitbreaker:
-    instances:
-      staff:
+    configs:
+      default:
         sliding-window-size: 20
         minimum-number-of-calls: 10
         failure-rate-threshold: 50
         wait-duration-in-open-state: 10s
         permitted-number-of-calls-in-half-open-state: 3
         record-exceptions:
-          - org.shiftify.bff.staff.StaffUnavailable
+          - org.shiftify.bff.downstream.DownstreamUnavailable
         ignore-exceptions:
-          - org.shiftify.bff.staff.StaffRejection
+          - org.shiftify.bff.downstream.DownstreamRejection
   retry:
-    instances:
-      staff:
+    configs:
+      default:
         max-attempts: 3
         wait-duration: 200ms
         enable-exponential-backoff: true
         exponential-backoff-multiplier: 2
         retry-exceptions:
-          - org.shiftify.bff.staff.StaffUnavailable
+          - org.shiftify.bff.downstream.DownstreamUnavailable
         ignore-exceptions:
-          - org.shiftify.bff.staff.StaffRejection
+          - org.shiftify.bff.downstream.DownstreamRejection
   bulkhead:
-    instances:
-      staff:
+    configs:
+      default:
         max-concurrent-calls: 20
         max-wait-duration: 0
 
