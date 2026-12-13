@@ -1,4 +1,9 @@
-image: shiftify/bff
+# Defaults; values-dev.yaml (kind, applied by Tilt) and values-prod.yaml (AKS, applied by Argo CD) override them.
+image:
+  repository: ghcr.io/shiftify-rso/bff
+  tag: '' # defaults to the chart's appVersion; prod deploys by digest via Argo CD Image Updater
+  digest: ''
+  pullPolicy: IfNotPresent
 replicas: 1
 introspection: false
 staffUrl: http://staff

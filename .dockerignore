@@ -5,5 +5,5 @@ build/*
 build/libs/*
 !build/libs/bff-0.1.0-SNAPSHOT.jar
 out
-deploy
+chart
 *.md

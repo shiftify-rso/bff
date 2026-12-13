@@ -1,2 +1,0 @@
-# Supply the production issuer and image digest when installing this chart.
-replicas: 2

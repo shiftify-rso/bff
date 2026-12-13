@@ -21,11 +21,11 @@ None yet. `SavedView` (general SPEC §7) arrives with the views.
 
 | Operation | Purpose | Roles | Backed by |
 |---|---|---|---|
-| `employees(first, after)` | the organization's employees, by name; `first` 1–100, default 50 | admin, manager | staff `GET /v1/employees` (proposed) |
-| `employee(id)` | one employee, or null | admin, manager | staff `GET /v1/employees/{id}` (proposed) |
+| `employees(first, after)` | the organization's employees, by name; `first` 1–100, default 50 | admin, manager | staff `GET /v1/employees` |
+| `employee(id)` | one employee, or null | admin, manager | staff `GET /v1/employees/{id}` |
 | `createEmployee(input)` | create an employee; the login follows via `employee.created` → auth | admin | staff `POST /v1/employees` |
 
-Errors: staff's 400 and 409 become `BAD_REQUEST` with staff's `field` and `code`; 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND`. A failed role check in bff is `FORBIDDEN` without calling staff. staff unavailable (5xx, timeout, open circuit, full bulkhead) is `INTERNAL_ERROR` with a generic message.
+Errors: staff's 400 and 409 become `BAD_REQUEST` with staff's `code` and its `field` renamed to the GraphQL input name (`contract_hours_per_week` → `contractHoursPerWeek`, `cursor` → `after`, `limit` → `first`); 401 `UNAUTHORIZED`; 403 `FORBIDDEN`; 404 `NOT_FOUND`. A failed role check in bff is `FORBIDDEN` without calling staff. staff unavailable (5xx, timeout, open circuit, full bulkhead) is `INTERNAL_ERROR` with a generic message.
 
 Schema changes go in a PR here first; `web` then syncs its copy (`npm run schema:sync` in the web repo).
 
@@ -38,7 +38,7 @@ None.
 | Employees | staff | sync call with the caller's token | REST |
 | Token signature and issuer | Keycloak | local verification, cached public keys | OIDC / JWT |
 
-The staff reads are proposed to staff's owner and not implemented there yet: `GET /v1/employees?limit=&cursor=` returning `{items: [{cursor, employee}], has_more}`, and `GET /v1/employees/{id}`. Until then staff denies those routes, so `employees` and `employee` answer `FORBIDDEN`, and web keeps its mock on.
+staff serves the reads as `GET /v1/employees?limit=&cursor=` returning `{items: [{cursor, employee}], has_more}`, and `GET /v1/employees/{id}` (staff's `contracts/openapi.yaml`).
 
 ## Failure behaviour
 Every staff call has a 2 s connect and 5 s read timeout, a bulkhead (20 concurrent calls) and a circuit breaker (opens at 50% failures over 20 calls, half-open after 10 s). Reads are retried up to 3 times with backoff on 5xx and connection errors; creates are not retried by bff (resubmitting web's form sends the same idempotency key, so staff creates the employee once). 4xx answers never count as failures. With staff down, employee operations fail fast with `INTERNAL_ERROR`; bff itself stays ready, since readiness doesn't depend on staff.
@@ -56,9 +56,9 @@ No secrets.
 | `shiftify.graphql.max-depth`, `max-complexity` | query limits | `10`, `200` | YAML | Restart |
 | `resilience4j.*.instances.staff` | circuit breaker, retry, bulkhead | see `application.yaml` | YAML | Restart |
 
-Helm values: `image`, `replicas` (dev 1, prod 2), `staffUrl`, `introspection`, `oidc.issuer` (required), `oidc.jwkSetUri`, `gateway.*`, `resources`.
+Helm values (`chart/`): `image.repository`/`tag`/`digest`, `replicas` (dev 1, prod 2), `staffUrl`, `introspection`, `oidc.issuer` (required), `oidc.jwkSetUri`, `gateway.*`, `resources`. The JVM uses at most 75% of the container's memory limit.
 
 ## Acceptance tests
 - General SPEC §15 **Staff** (API part): an admin creates an employee through GraphQL; staff receives the admin's own token and the idempotency key.
-- [`EmployeeGraphQlTest`](src/test/java/org/shiftify/bff/employee/EmployeeGraphQlTest.java) runs bff over HTTP against a scripted fake staff: create, list as connection, role checks (employee and manager), staff validation errors keep `field`/`code`, retries then `INTERNAL_ERROR`, page-size limit, missing employee, 401 without a token.
-- [`StaffClientTest`](src/test/java/org/shiftify/bff/staff/StaffClientTest.java): request shape (token, idempotency key, snake_case body, paging parameters) and error mapping.
+- [`EmployeeGraphQlTest`](src/test/java/org/shiftify/bff/employee/EmployeeGraphQlTest.java) runs bff over HTTP against a scripted fake staff: create, list as connection, role checks (employee and manager), staff validation errors keep `code` and get the input's `field` name, retries then `INTERNAL_ERROR`, page-size limit, missing employee, 401 without a token.
+- [`StaffClientTest`](src/test/java/org/shiftify/bff/staff/StaffClientTest.java): request shape (token, idempotency key, snake_case body, paging parameters) error mapping and field renaming.

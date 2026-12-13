@@ -15,14 +15,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Calls staff with the caller's own access token, so staff checks the real user's role and organization.
  */
 public class StaffClient {
     private static final String STAFF = "staff";
+    private static final Pattern SNAKE = Pattern.compile("_([a-z])");
 
     private final RestClient rest;
 
@@ -101,12 +104,24 @@ public class StaffClient {
         }
     }
 
+    /** staff names fields in snake_case (contract_hours_per_week); the GraphQL input uses camelCase. */
+    static @Nullable String inputName(@Nullable String staffField) {
+        if (staffField == null) {
+            return null;
+        }
+        return switch (staffField) {
+            case "limit" -> "first";
+            case "cursor" -> "after";
+            default -> SNAKE.matcher(staffField).replaceAll(match -> match.group(1).toUpperCase(Locale.ROOT));
+        };
+    }
+
     private static StaffRejection rejection(ClientHttpResponse response, JsonMapper json) throws IOException {
         int status = response.getStatusCode().value();
         try {
             var problem = json.readValue(response.getBody(), StaffProblem.class);
             var detail = problem.detail() != null ? problem.detail() : "staff rejected the request";
-            return new StaffRejection(status, detail, problem.field(), problem.code());
+            return new StaffRejection(status, detail, inputName(problem.field()), problem.code());
         } catch (JacksonException unreadable) {
             return new StaffRejection(status, "staff rejected the request", null, null);
         }

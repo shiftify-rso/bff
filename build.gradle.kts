@@ -39,6 +39,10 @@ tasks.processResources {
     }
 }
 
+tasks.jar {
+    enabled = false
+}
+
 tasks.test {
     useJUnitPlatform()
 }

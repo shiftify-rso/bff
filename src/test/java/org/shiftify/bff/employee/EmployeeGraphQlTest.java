@@ -136,6 +136,21 @@ class EmployeeGraphQlTest {
     }
 
     @Test
+    void staffFieldNamesBecomeInputFieldNames() {
+        STAFF.respond(400, """
+                {"type":"about:blank","title":"Bad Request","status":400,
+                 "detail":"Contract hours per week must be greater than 0 and at most 80.",
+                 "field":"contract_hours_per_week","code":"HOURS_OUT_OF_RANGE"}
+                """);
+
+        var response = as("admin").document(CREATE).variable("input", INPUT).executeSync();
+
+        assertThat(response.getErrors().getFirst().getExtensions())
+                .containsEntry("field", "contractHoursPerWeek")
+                .containsEntry("code", "HOURS_OUT_OF_RANGE");
+    }
+
+    @Test
     void failingStaffIsRetriedThenReportedWithoutDetails() {
         var response = as("admin").document(LIST).executeSync();
 

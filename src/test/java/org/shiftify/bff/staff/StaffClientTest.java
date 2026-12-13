@@ -120,6 +120,15 @@ class StaffClientTest {
     }
 
     @Test
+    void fieldNamesBecomeGraphQlInputNames() {
+        assertThat(StaffClient.inputName("contract_hours_per_week")).isEqualTo("contractHoursPerWeek");
+        assertThat(StaffClient.inputName("department_ids")).isEqualTo("departmentIds");
+        assertThat(StaffClient.inputName("email")).isEqualTo("email");
+        assertThat(StaffClient.inputName("cursor")).isEqualTo("after");
+        assertThat(StaffClient.inputName(null)).isNull();
+    }
+
+    @Test
     void serverErrorsAndConnectionFailuresMeanUnavailable() {
         server.expect(requestTo("http://staff/v1/employees?limit=50")).andRespond(withServerError());
         assertThatThrownBy(() -> staff.listEmployees("t", 50, null)).isInstanceOf(StaffUnavailable.class);

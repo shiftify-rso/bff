@@ -16,7 +16,7 @@ Serves [`contracts/schema.graphql`](contracts/schema.graphql) at `POST /graphql`
 Stack: Java 25, Spring Boot 4, Spring for GraphQL, Spring Security (resource server), `RestClient` with Resilience4j (timeouts, retry for reads, circuit breaker, bulkhead).
 
 ## Run and test
-Needs JDK 25.
+Gradle downloads JDK 25 if it isn't installed.
 
 ```sh
 ./gradlew test       # unit tests + GraphQL over HTTP against a fake staff
@@ -26,7 +26,7 @@ Needs JDK 25.
 Settings and defaults: [SPEC.md → Config](SPEC.md#config--secrets).
 
 ## Local Kubernetes
-From `infra`: `make up PROFILE=all SERVICES="staff auth bff web"` for the whole walking skeleton, or `PROFILE=core SERVICES=bff` for bff alone. Tilt builds the JAR with the local JDK 25, packages it into an image and deploys [the chart](deploy/chart). The gateway routes `http://localhost/graphql` to bff and checks the JWT there.
+From `infra`: `make up PROFILE=all SERVICES="staff auth bff web"` for the whole walking skeleton, or `PROFILE=core SERVICES=bff` for bff alone. Tilt builds the JAR with the local JDK 25, packages it into an image and deploys [the chart](chart). The gateway routes `http://localhost/graphql` to bff and checks the JWT there.
 
 Try it with a token from the dev realm (`make creds` in `infra` prints the `admin` password):
 
@@ -38,7 +38,7 @@ curl -s localhost/graphql -H "Authorization: Bearer $TOKEN" -H 'Content-Type: ap
   -d '{"query":"mutation { createEmployee(input: {name: \"Ana Novak\", email: \"ana@example.test\", role: EMPLOYEE, seniority: JUNIOR, contractHoursPerWeek: 40}) { id name } }"}'
 ```
 
-`employees` and `employee(id)` need staff's read endpoints, which are proposed but not in staff yet (SPEC → Dependencies).
+`employees` and `employee(id)` need staff's read endpoints (`GET /v1/employees`, `GET /v1/employees/{id}`); deploy staff from its `staff-employee-create` branch until that PR is merged.
 
 ## License
 [Apache-2.0](LICENSE)
