@@ -23,6 +23,10 @@ shiftify:
     base-url: ${BFF_AVAILABILITY_URL:http://localhost:8082}
     connect-timeout: 2s
     read-timeout: 5s
+  schedule:
+    base-url: ${BFF_SCHEDULE_URL:http://localhost:8083}
+    connect-timeout: 2s
+    read-timeout: 8s # an edit waits for rules' validation (5 s deadline)
   graphql:
     max-depth: 10
     max-complexity: 200
