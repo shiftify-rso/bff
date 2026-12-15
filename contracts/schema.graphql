@@ -120,6 +120,13 @@ type Employee {
   departmentIds: [ID!]!
   "Skills the employee has. Becomes `skills: [Skill!]!` once staff serves skills."
   skillIds: [ID!]!
+  """
+  The employee's weekly availability (version 0 with no slots if never set). bff reads it for every employee in
+  the response with one call to availability, so a page of employees costs one request.
+  Null, with an error naming availability, if availability can't be read; the employees still load.
+  Roles: admin, manager.
+  """
+  availability: WeeklyAvailability
 }
 
 enum Role {
