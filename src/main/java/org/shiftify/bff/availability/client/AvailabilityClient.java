@@ -8,6 +8,7 @@ import org.shiftify.bff.downstream.Downstream;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -17,6 +18,7 @@ import java.util.Map;
  */
 public class AvailabilityClient {
     static final String AVAILABILITY = "availability";
+    static final int BATCH = 100;
 
     private final RestClient rest;
 
@@ -44,6 +46,24 @@ public class AvailabilityClient {
                 .headers(headers -> headers.setBearerAuth(accessToken))
                 .retrieve()
                 .body(WeekBody.class));
+    }
+
+    /** Weeks of several employees, in the order of {@code employeeIds}; availability takes 100 ids per call. */
+    @Retry(name = AVAILABILITY)
+    @CircuitBreaker(name = AVAILABILITY)
+    @Bulkhead(name = AVAILABILITY)
+    public List<WeekBody> ofEmployees(String accessToken, List<String> employeeIds) {
+        var weeks = new ArrayList<WeekBody>();
+        for (int from = 0; from < employeeIds.size(); from += BATCH) {
+            var ids = String.join(",", employeeIds.subList(from, Math.min(employeeIds.size(), from + BATCH)));
+            var batch = Downstream.call(AVAILABILITY, () -> rest.get()
+                    .uri(uri -> uri.path("/v1/availability/employees").queryParam("ids", ids).build())
+                    .headers(headers -> headers.setBearerAuth(accessToken))
+                    .retrieve()
+                    .body(WeekBatchBody.class));
+            weeks.addAll(batch.employees());
+        }
+        return weeks;
     }
 
     @CircuitBreaker(name = AVAILABILITY)

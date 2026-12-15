@@ -11,7 +11,7 @@ Part of [Shiftify](https://github.com/shiftify-rso/shiftify). See the [general s
 | Spec | [SPEC.md](SPEC.md) |
 
 ## What it does
-Serves [`contracts/schema.graphql`](contracts/schema.graphql) at `POST /graphql`. Phase 1: `employees`, `employee(id)` and `createEmployee`, backed by `staff`. Phase 2: `myAvailability`, `employeeAvailability(employeeId)` and `setMyAvailability`, backed by `availability`. Phase 3: `schedules`, `schedule(id)`, `createSchedule`, `addShift`, `assignEmployee` and `unassignEmployee`, backed by `schedule`. bff checks the JWT and the caller's role, then calls the service with the caller's own token, so the service enforces the organization (`org_id`) and the employee itself. Errors follow the contract (`extensions.classification`, plus `field` and `code` for invalid input).
+Serves [`contracts/schema.graphql`](contracts/schema.graphql) at `POST /graphql`. Phase 1: `employees`, `employee(id)` and `createEmployee`, backed by `staff`. Phase 2: `myAvailability`, `employeeAvailability(employeeId)`, `setMyAvailability` and `Employee.availability` (a whole page of employees in one call), backed by `availability`. Phase 3: `schedules`, `schedule(id)`, `createSchedule`, `addShift`, `assignEmployee` and `unassignEmployee`, backed by `schedule`. bff checks the JWT and the caller's role, then calls the service with the caller's own token, so the service enforces the organization (`org_id`) and the employee itself. Errors follow the contract (`extensions.classification`, plus `field` and `code` for invalid input).
 
 Stack: Java 25, Spring Boot 4, Spring for GraphQL, Spring Security (resource server), `RestClient` with Resilience4j (timeouts, retry for reads, circuit breaker, bulkhead).
 
