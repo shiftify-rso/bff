@@ -1,6 +1,6 @@
 # Shiftify BFF: GraphQL contract for the web app (general SPEC §7, §10, §11).
 # Served at POST /graphql behind Envoy Gateway. Phase 1 (walking skeleton): employees.
-# Phase 2: weekly availability.
+# Phase 2: weekly availability. Phase 3: schedule drafts, shifts and assignments.
 #
 # Conventions
 # - Auth: every operation needs a valid Keycloak access token (Authorization: Bearer).
@@ -38,6 +38,19 @@ type Query {
   Roles: admin, manager.
   """
   employeeAvailability(employeeId: ID!): WeeklyAvailability!
+
+  """
+  Schedules the caller may see, newest period first: managers and admins see drafts too, employees only
+  published schedules.
+  Roles: admin, manager, employee.
+  """
+  schedules: [Schedule!]!
+
+  """
+  One schedule, or null if there is none with this id that the caller may see (an employee can't see drafts).
+  Roles: admin, manager, employee.
+  """
+  schedule(id: ID!): Schedule
 }
 
 type Mutation {
@@ -60,6 +73,37 @@ type Mutation {
   (INVALID_TIME, EMPTY_RANGE, OVERLAPPING_SLOTS, TOO_MANY_SLOTS).
   """
   setMyAvailability(slots: [AvailabilitySlotInput!]!, expectedVersion: Int): WeeklyAvailability!
+
+  """
+  Create a schedule draft for a date period. Nothing is assigned yet, so its validation is VALID.
+  Roles: admin, manager.
+  Errors: BAD_REQUEST with field + code (FIELD_REQUIRED, INVALID_PERIOD).
+  """
+  createSchedule(input: CreateScheduleInput!): Schedule!
+
+  """
+  Add a shift to a draft. Every edit answers the new schedule version and that version's validation.
+  Roles: admin, manager.
+  Errors: BAD_REQUEST with field + code (FIELD_REQUIRED, INVALID_SHIFT_TIME, SHIFT_OUTSIDE_PERIOD,
+  DEPARTMENT_NOT_IN_SCHEDULE, INVALID_SLOTS); NOT_FOUND (SCHEDULE_NOT_FOUND); BAD_REQUEST with code NOT_DRAFT.
+  """
+  addShift(scheduleId: ID!, input: ShiftInput!): ShiftChange!
+
+  """
+  Put an employee on a free slot of a draft's shift. rules then validates the schedule; if rules can't be asked,
+  the assignment is still saved and validation.status is UNAVAILABLE.
+  Roles: admin, manager.
+  Errors: BAD_REQUEST with code SLOTS_FULL, ALREADY_ASSIGNED, POSITION_NOT_ON_SHIFT or NOT_DRAFT;
+  NOT_FOUND (SCHEDULE_NOT_FOUND, SHIFT_NOT_FOUND).
+  """
+  assignEmployee(scheduleId: ID!, shiftId: ID!, positionId: ID!, employeeId: ID!): AssignmentChange!
+
+  """
+  Remove an assignment from a draft; answers the removed assignment.
+  Roles: admin, manager.
+  Errors: NOT_FOUND (SCHEDULE_NOT_FOUND, ASSIGNMENT_NOT_FOUND); BAD_REQUEST with code NOT_DRAFT.
+  """
+  unassignEmployee(scheduleId: ID!, assignmentId: ID!): AssignmentChange!
 }
 
 "An employee of the caller's organization. Owned by staff (general SPEC §2)."
@@ -171,4 +215,126 @@ enum AvailabilityKind {
   UNAVAILABLE
   PREFER_NOT
   PREFER
+}
+
+"""
+A schedule for an inclusive date period. Owned by schedule (general SPEC §4). Dates and times are in the
+organization's time zone.
+"""
+type Schedule {
+  id: ID!
+  "Empty for the whole organization."
+  departmentIds: [ID!]!
+  "YYYY-MM-DD"
+  periodStart: String!
+  "YYYY-MM-DD, inclusive."
+  periodEnd: String!
+  status: ScheduleStatus!
+  "Counts every change, drafts included."
+  version: Int!
+  "ISO 8601, or null while a draft."
+  publishedAt: String
+  validation: ScheduleValidation!
+  "By start."
+  shifts: [Shift!]!
+  assignments: [Assignment!]!
+}
+
+enum ScheduleStatus {
+  DRAFT
+  PUBLISHED
+}
+
+"The latest validation by rules (general SPEC §3)."
+type ScheduleValidation {
+  "UNAVAILABLE: rules couldn't be asked, so nothing is known. Never show it as clean."
+  status: ValidationStatus!
+  "No hard violation, and status is not UNAVAILABLE."
+  canPublish: Boolean!
+  violations: [Violation!]!
+  "ISO 8601, or null when UNAVAILABLE."
+  validatedAt: String
+}
+
+enum ValidationStatus {
+  VALID
+  VIOLATIONS
+  UNAVAILABLE
+}
+
+type Violation {
+  "The organization's rule id, or \"default:<type>\" for a built-in default."
+  ruleId: String!
+  "e.g. max_hours_per_week"
+  ruleType: String!
+  "Hard violations block publishing (without an override); soft ones are warnings."
+  hard: Boolean!
+  employeeId: ID!
+  shiftId: ID!
+  "e.g. \"46.0 h in the week of Mon 2026-12-14 exceeds 40 h\""
+  message: String!
+}
+
+"A shift; may cross midnight."
+type Shift {
+  id: ID!
+  scheduleId: ID!
+  "ISO 8601 with the organization's offset."
+  startsAt: String!
+  endsAt: String!
+  "Null for an organization-wide shift (until departments are served)."
+  departmentId: ID
+  slots: [ShiftSlot!]!
+}
+
+"How many people of a position the shift needs."
+type ShiftSlot {
+  positionId: ID!
+  count: Int!
+}
+
+type Assignment {
+  id: ID!
+  scheduleId: ID!
+  shiftId: ID!
+  positionId: ID!
+  employeeId: ID!
+  locked: Boolean!
+}
+
+"An edit's result: the shift, the schedule version it made, and that version's validation."
+type ShiftChange {
+  shift: Shift!
+  version: Int!
+  validation: ScheduleValidation!
+}
+
+type AssignmentChange {
+  assignment: Assignment!
+  version: Int!
+  validation: ScheduleValidation!
+}
+
+input CreateScheduleInput {
+  "YYYY-MM-DD"
+  periodStart: String!
+  "YYYY-MM-DD, on or after periodStart, at most 62 days later."
+  periodEnd: String!
+  departmentIds: [ID!] = []
+}
+
+input ShiftInput {
+  "ISO 8601 with an offset; must start on a day of the period (organization's zone)."
+  startsAt: String!
+  "After startsAt, at most 24 h later."
+  endsAt: String!
+  departmentId: ID
+  "At least one; each position once."
+  slots: [ShiftSlotInput!]!
+}
+
+input ShiftSlotInput {
+  positionId: ID!
+  "1–50"
+  count: Int!
 }
